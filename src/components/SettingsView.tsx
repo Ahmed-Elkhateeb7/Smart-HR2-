@@ -22,7 +22,8 @@ import {
   Sparkles,
   Lock
 } from 'lucide-react';
-import { CompanySettings } from '../types';
+import { CompanySettings, AttendanceRuleSettings } from '../types';
+import { defaultAttendanceRuleSettings } from '../data/initialData';
 import { getCurrentUserLocation } from '../utils/geofence';
 
 interface SettingsViewProps {
@@ -57,6 +58,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [companyAddress, setCompanyAddress] = useState(companySettings?.companyAddress || 'المقر الرئيسي للشركة');
   const [enableGeofence, setEnableGeofence] = useState<boolean>(companySettings?.enableGeofenceAttendance ?? true);
   const [allowOutsideWarning, setAllowOutsideWarning] = useState<boolean>(companySettings?.allowOutsideGeofenceWithWarning ?? false);
+  const [attendanceRules, setAttendanceRules] = useState<AttendanceRuleSettings>({
+    ...defaultAttendanceRuleSettings,
+    ...(companySettings?.attendanceRules || {}),
+  });
 
   const [isLocatingHQ, setIsLocatingHQ] = useState(false);
   const [locateSuccess, setLocateSuccess] = useState<string | null>(null);
@@ -77,6 +82,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setCompanyAddress(companySettings.companyAddress || 'المقر الرئيسي للشركة');
       setEnableGeofence(companySettings.enableGeofenceAttendance ?? true);
       setAllowOutsideWarning(companySettings.allowOutsideGeofenceWithWarning ?? false);
+      setAttendanceRules({
+        ...defaultAttendanceRuleSettings,
+        ...(companySettings.attendanceRules || {}),
+      });
     }
   }, [companySettings]);
 
@@ -148,6 +157,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       companyAddress: companyAddress || 'المقر الرئيسي للشركة',
       enableGeofenceAttendance: enableGeofence,
       allowOutsideGeofenceWithWarning: allowOutsideWarning,
+      attendanceRules: attendanceRules,
     };
 
     if (onUpdateCompanySettings) {
@@ -548,6 +558,241 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }`}
               />
             </button>
+          </div>
+        </div>
+
+        {/* Configurable Attendance, Shift Rotation, Grace, Half-Day & Overtime Rules */}
+        <div className="md:col-span-2 p-6 rounded-3xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-700">
+            <div className="flex items-center gap-2">
+              <Clock className="w-5 h-5 text-blue-600" />
+              <div>
+                <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  قواعد الحضور والانصراف والورديات والإضافي (قابلة للتعديل بالكامل)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  تُطبق هذه السياسات مباشرة عند استيراد البصمات، الحضور عبر الموبايل، وإعادة تقييم السجلات.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAttendanceRules({ ...defaultAttendanceRuleSettings })}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-[11px] cursor-pointer self-start sm:self-auto"
+            >
+              استعادة القيم الافتراضية الموصى بها
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Grace & Delay Settings */}
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700 space-y-3">
+              <h4 className="font-extrabold text-xs text-blue-700 dark:text-blue-400">1. السماحات وحساب التأخير والبصمات</h4>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">سماح الحضور (دقائق)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={attendanceRules.checkInGraceMinutes}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, checkInGraceMinutes: Number(e.target.value) || 0 })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">سماح الانصراف المبكر (دقائق)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={attendanceRules.earlyLeaveGraceMinutes}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, earlyLeaveGraceMinutes: Number(e.target.value) || 0 })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">طريقة حساب التأخير بعد تجاوز السماح</label>
+                <select
+                  value={attendanceRules.lateCalculationMode}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, lateCalculationMode: e.target.value as any })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                >
+                  <option value="from_shift_start">من بداية الوردية (الافتراضي)</option>
+                  <option value="after_grace">ما بعد فترة السماح فقط</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">حد إزالة البصمات المكررة (دقائق)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={attendanceRules.duplicatePunchMinutes}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, duplicatePunchMinutes: Number(e.target.value) || 5 })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            {/* Half-Day & Regular Overtime Settings */}
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700 space-y-3">
+              <h4 className="font-extrabold text-xs text-amber-700 dark:text-amber-400">2. خصم نصف اليوم والإضافي العادي</h4>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">قاعدة احتساب نصف اليوم</label>
+                <select
+                  value={attendanceRules.halfDayMode}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, halfDayMode: e.target.value as any })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                >
+                  <option value="less_than_half_shift">عمل أقل من نصف ساعات الوردية</option>
+                  <option value="by_penalty_minutes">تجاوز حد دقائق التأخير/المبكر</option>
+                  <option value="either">أيّ من الشرطين أعلاه</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">حد دقائق خصم نصف اليوم (عند اختيار الدقائق)</label>
+                <input
+                  type="number"
+                  min={30}
+                  max={300}
+                  value={attendanceRules.halfDayPenaltyThresholdMinutes}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, halfDayPenaltyThresholdMinutes: Number(e.target.value) || 120 })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">أدنى إضافي (دقائق)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={attendanceRules.overtimeMinThresholdMinutes}
+                    onChange={(e) => setAttendanceRules({ ...attendanceRules, overtimeMinThresholdMinutes: Number(e.target.value) || 0 })}
+                    className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">تقريب الإضافي</label>
+                  <select
+                    value={attendanceRules.overtimeRoundingMinutes}
+                    onChange={(e) => setAttendanceRules({ ...attendanceRules, overtimeRoundingMinutes: Number(e.target.value) as 1 | 15 | 30 })}
+                    className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                  >
+                    <option value={15}>كل 15 دقيقة</option>
+                    <option value={30}>كل 30 دقيقة</option>
+                    <option value={1}>بالدقيقة الفعلية</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">اتجاه التقريب</label>
+                  <select
+                    value={attendanceRules.overtimeRoundingDirection}
+                    onChange={(e) => setAttendanceRules({ ...attendanceRules, overtimeRoundingDirection: e.target.value as 'floor' | 'nearest' })}
+                    className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                  >
+                    <option value="floor">للأدنى (Floor)</option>
+                    <option value="nearest">للقرب (Nearest)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">حد الإضافي الكبير (ساعة)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    step={0.5}
+                    value={attendanceRules.largeOvertimeThresholdHours}
+                    onChange={(e) => setAttendanceRules({ ...attendanceRules, largeOvertimeThresholdHours: Number(e.target.value) || 4 })}
+                    className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={attendanceRules.requireFullShiftForOvertime}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, requireFullShiftForOvertime: e.target.checked })}
+                  className="rounded border-slate-300 accent-blue-600"
+                />
+                <span className="font-bold text-slate-700 dark:text-slate-300">اشتراط إتمام ساعات الوردية الأساسية قبل احتساب الإضافي</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={attendanceRules.holdLargeOvertimeForApproval}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, holdLargeOvertimeForApproval: e.target.checked })}
+                  className="rounded border-slate-300 accent-amber-600"
+                />
+                <span className="font-bold text-slate-700 dark:text-slate-300">تعليق الإضافي الكبير لحين اعتماد المشرف</span>
+              </label>
+            </div>
+
+            {/* Friday & Night Shift 3 Rules */}
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700 space-y-3">
+              <h4 className="font-extrabold text-xs text-emerald-700 dark:text-emerald-400">3. قواعد يوم الجمعة والوردية الثالثة</h4>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">أسلوب احتساب ساعات الجمعة</label>
+                <select
+                  value={attendanceRules.fridayOvertimeMode}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, fridayOvertimeMode: e.target.value as any })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                >
+                  <option value="all_hours_special_rate">كامل ساعات الجمعة بمعامل الجمعة</option>
+                  <option value="8h_base_plus_excess">8 ساعات أساسية + الزيادة إضافي جمعة</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">معامل أجر ساعة الجمعة</label>
+                <input
+                  type="number"
+                  step="0.25"
+                  min={1}
+                  max={4}
+                  value={attendanceRules.fridayOvertimeRate}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, fridayOvertimeRate: Number(e.target.value) || 2 })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">حكم عمل وردية 3 يوم الجمعة</label>
+                <select
+                  value={attendanceRules.shift3FridayRule}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, shift3FridayRule: e.target.value as any })}
+                  className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                >
+                  <option value="review">تحويل للمراجعة اليدوية (الافتراضي)</option>
+                  <option value="friday_1">مسموح بوردية جمعة 1 (08-20)</option>
+                  <option value="friday_2">مسموح بوردية جمعة 2 (20-08)</option>
+                  <option value="both_allowed">مسموح بأي من ورديتي الجمعة</option>
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={attendanceRules.splitFriday2AtMidnight}
+                  onChange={(e) => setAttendanceRules({ ...attendanceRules, splitFriday2AtMidnight: e.target.checked })}
+                  className="rounded border-slate-300 accent-emerald-600"
+                />
+                <span className="font-bold text-slate-700 dark:text-slate-300">تقسيم وردية جمعة 2 عند منتصف الليل (00:00) بين الجمعة والسبت</span>
+              </label>
+            </div>
           </div>
         </div>
       </form>

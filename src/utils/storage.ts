@@ -27,6 +27,7 @@ import {
   initialShifts,
   initialDepartments,
   initialCompanySettings,
+  defaultAttendanceRuleSettings,
   initialTrainingCourses,
   initialTrainingNominations,
   initialBiometricDevices,
@@ -163,7 +164,17 @@ export function loadAllState() {
     shifts: safeParse<Shift[]>(STORAGE_KEYS.SHIFTS, initialShifts),
     documents: safeParse<DocumentItem[]>(STORAGE_KEYS.DOCUMENTS, []),
     currencySymbol: safeParse<string>(STORAGE_KEYS.CURRENCY, initialCompanySettings.currencySymbol),
-    companySettings: safeParse<CompanySettings>(STORAGE_KEYS.COMPANY_SETTINGS, initialCompanySettings),
+    companySettings: (() => {
+      const saved = safeParse<CompanySettings>(STORAGE_KEYS.COMPANY_SETTINGS, initialCompanySettings);
+      return {
+        ...initialCompanySettings,
+        ...saved,
+        attendanceRules: {
+          ...defaultAttendanceRuleSettings,
+          ...(saved?.attendanceRules || {}),
+        },
+      };
+    })(),
     departments: cleanDepartments(loadedDepts),
     kpiSettings: safeParse<KpiSettings | null>(STORAGE_KEYS.KPI_SETTINGS, null),
     trainingCourses: cleanedCourses,

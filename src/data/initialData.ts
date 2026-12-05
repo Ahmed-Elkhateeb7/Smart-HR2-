@@ -8,12 +8,32 @@ import {
   SystemAlert,
   Department,
   CompanySettings,
+  AttendanceRuleSettings,
   TrainingCourse,
   TrainingNomination,
   BiometricDevice,
   BiometricPunchLog,
   BiometricSyncSettings
 } from '../types';
+
+export const defaultAttendanceRuleSettings: AttendanceRuleSettings = {
+  checkInGraceMinutes: 30,
+  earlyLeaveGraceMinutes: 5,
+  lateCalculationMode: 'from_shift_start',
+  duplicatePunchMinutes: 5,
+  halfDayMode: 'less_than_half_shift',
+  halfDayPenaltyThresholdMinutes: 120,
+  overtimeMinThresholdMinutes: 30,
+  overtimeRoundingMinutes: 15,
+  overtimeRoundingDirection: 'floor',
+  requireFullShiftForOvertime: true,
+  largeOvertimeThresholdHours: 4,
+  holdLargeOvertimeForApproval: true,
+  fridayOvertimeMode: 'all_hours_special_rate',
+  fridayOvertimeRate: 2.0,
+  splitFriday2AtMidnight: false,
+  shift3FridayRule: 'review',
+};
 
 export const initialDepartments: Department[] = [
   { id: 'dep-1', name: 'تكنولوجيا المعلومات', managerName: '', employeeCount: 0, monthlyBudget: 0 },
@@ -108,6 +128,7 @@ export const initialCompanySettings: CompanySettings = {
   companyAddress: 'المقر الرئيسي للشركة',
   enableGeofenceAttendance: true,
   allowOutsideGeofenceWithWarning: false,
+  attendanceRules: defaultAttendanceRuleSettings,
 };
 
 export const initialTrainingCourses: TrainingCourse[] = [];

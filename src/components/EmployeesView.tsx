@@ -708,6 +708,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       militaryStatus: newEmp.militaryStatus || 'أدى الخدمة',
       maritalStatus: newEmp.maritalStatus || 'أعزب',
       address: newEmp.address || '',
+      anchorShiftNumber: newEmp.anchorShiftNumber,
+      anchorWeekStart: newEmp.anchorWeekStart || new Date().toISOString().split('T')[0],
+      rotationEnabled: newEmp.anchorShiftNumber ? (newEmp.rotationEnabled ?? true) : undefined,
     };
 
     onAddEmployee(created, initialAssetCode);
@@ -742,6 +745,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       militaryStatus: 'أدى الخدمة',
       maritalStatus: 'أعزب',
       address: '',
+      anchorShiftNumber: undefined,
+      anchorWeekStart: undefined,
+      rotationEnabled: true,
     });
     setInitialAssetCode('');
   };
@@ -1573,6 +1579,55 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
                 />
               </div>
+
+              {/* Weekly Shift Rotation Anchor Section */}
+              <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-slate-800 dark:text-slate-200">إعدادات التدوير الأسبوعي للورديات (3 ← 2 ← 1)</span>
+                  <span className="text-[10px] text-slate-400">الأسبوع: السبت إلى الجمعة</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">الوردية المرجعية</label>
+                    <select
+                      value={newEmp.anchorShiftNumber || ''}
+                      onChange={(e) =>
+                        setNewEmp({
+                          ...newEmp,
+                          anchorShiftNumber: e.target.value ? (Number(e.target.value) as 1 | 2 | 3) : undefined,
+                          rotationEnabled: e.target.value ? (newEmp.rotationEnabled ?? true) : undefined,
+                        })
+                      }
+                      className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                    >
+                      <option value="">استنتاج تلقائي من البصمة</option>
+                      <option value={1}>الوردية 1 (08:00 - 16:00)</option>
+                      <option value={2}>الوردية 2 (16:00 - 23:00)</option>
+                      <option value={3}>الوردية 3 (23:00 - 08:00)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">تاريخ ضمن الأسبوع المرجعي</label>
+                    <input
+                      type="date"
+                      value={newEmp.anchorWeekStart || ''}
+                      onChange={(e) => setNewEmp({ ...newEmp, anchorWeekStart: e.target.value })}
+                      className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                    />
+                  </div>
+                  <div className="flex items-end pb-1">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newEmp.rotationEnabled ?? true}
+                        onChange={(e) => setNewEmp({ ...newEmp, rotationEnabled: e.target.checked })}
+                        className="rounded border-slate-300 accent-blue-600"
+                      />
+                      <span className="font-bold text-slate-700 dark:text-slate-300">تفعيل التدوير الأسبوعي</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="pt-3 border-t border-slate-200 dark:border-slate-700 flex items-center justify-end gap-3">
@@ -1800,6 +1855,55 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   onChange={(e) => setEditEmpForm({ ...editEmpForm, iqamaOrIdNumber: e.target.value })}
                   className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
                 />
+              </div>
+
+              {/* Weekly Shift Rotation Anchor Section */}
+              <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-slate-800 dark:text-slate-200">إعدادات التدوير الأسبوعي للورديات (3 ← 2 ← 1)</span>
+                  <span className="text-[10px] text-slate-400">الأسبوع: السبت إلى الجمعة</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">الوردية المرجعية</label>
+                    <select
+                      value={editEmpForm.anchorShiftNumber || ''}
+                      onChange={(e) =>
+                        setEditEmpForm({
+                          ...editEmpForm,
+                          anchorShiftNumber: e.target.value ? (Number(e.target.value) as 1 | 2 | 3) : undefined,
+                          rotationEnabled: e.target.value ? (editEmpForm.rotationEnabled ?? true) : undefined,
+                        })
+                      }
+                      className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                    >
+                      <option value="">استنتاج تلقائي من البصمة</option>
+                      <option value={1}>الوردية 1 (08:00 - 16:00)</option>
+                      <option value={2}>الوردية 2 (16:00 - 23:00)</option>
+                      <option value={3}>الوردية 3 (23:00 - 08:00)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">تاريخ ضمن الأسبوع المرجعي</label>
+                    <input
+                      type="date"
+                      value={editEmpForm.anchorWeekStart || ''}
+                      onChange={(e) => setEditEmpForm({ ...editEmpForm, anchorWeekStart: e.target.value })}
+                      className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                    />
+                  </div>
+                  <div className="flex items-end pb-1">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editEmpForm.rotationEnabled ?? true}
+                        onChange={(e) => setEditEmpForm({ ...editEmpForm, rotationEnabled: e.target.checked })}
+                        className="rounded border-slate-300 accent-blue-600"
+                      />
+                      <span className="font-bold text-slate-700 dark:text-slate-300">تفعيل التدوير الأسبوعي</span>
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
 

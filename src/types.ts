@@ -49,22 +49,65 @@ export interface Employee {
   militaryStatus?: 'أدى الخدمة' | 'معفى نهائي' | 'معفى مؤقت' | 'غير مطلوب' | 'مؤجل' | string; // موقف الخدمة العسكرية
   maritalStatus?: 'أعزب' | 'متزوج' | 'متزوج ويعول' | 'مطلق' | 'أرمل' | string; // الحالة الاجتماعية
   address?: string; // العنوان
+  // Weekly shift rotation anchor settings
+  anchorWeekStart?: string; // YYYY-MM-DD (Saturday of the reference week)
+  anchorShiftNumber?: 1 | 2 | 3; // 1 = Morning (08-16), 2 = Evening (16-23), 3 = Night (23-08)
+  rotationEnabled?: boolean; // Weekly rotation enabled (default true when anchorShiftNumber is set)
 }
 
-export type AttendanceStatus = 'present' | 'absent' | 'late' | 'leave' | 'early_leave' | 'sick_leave' | 'casual_leave' | 'annual_leave' | 'mission' | 'work_injury';
+export type AttendanceStatus =
+  | 'present'
+  | 'absent'
+  | 'late'
+  | 'leave'
+  | 'early_leave'
+  | 'sick_leave'
+  | 'casual_leave'
+  | 'annual_leave'
+  | 'mission'
+  | 'work_injury'
+  | 'missing_punch';
+
+export type AttendanceReviewAlertType =
+  | 'missing_checkout'
+  | 'missing_checkin'
+  | 'duplicate_punches'
+  | 'inferred_shift'
+  | 'large_overtime'
+  | 'unexpected_shift'
+  | 'shift3_friday';
 
 export interface AttendanceRecord {
   id: string;
   employeeId: string;
+  employeeCode?: string;
   employeeName: string;
   department: string;
-  date: string; // YYYY-MM-DD
-  checkIn: string; // HH:MM
-  checkOut: string; // HH:MM
+  date: string; // YYYY-MM-DD (shift start date)
+  dayNameAr?: string;
+  checkIn: string; // HH:MM or '-'
+  checkOut: string; // HH:MM or '-'
+  checkOutDate?: string; // YYYY-MM-DD (if checkout crossed midnight)
   delayMinutes: number;
   earlyLeaveMinutes: number;
+  actualHours?: number;
+  overtimeHours?: number;
+  fridayOvertimeHours?: number;
+  pendingOvertimeHours?: number;
+  overtimeApproved?: boolean;
+  halfDayDeduction?: boolean;
+  halfDayReason?: string;
   status: AttendanceStatus;
   shiftName: string;
+  shiftId?: string;
+  shiftNumber?: 1 | 2 | 3 | 'friday_1' | 'friday_2';
+  isFridayWork?: boolean;
+  isInferredShift?: boolean;
+  hasDuplicatePunches?: boolean;
+  duplicatePunchesCount?: number;
+  needsReview?: boolean;
+  reviewAlertTypes?: AttendanceReviewAlertType[];
+  reviewNotes?: string;
   notes?: string;
   // GPS & Mobile Geofence tracking fields
   userLat?: number;
@@ -90,6 +133,25 @@ export interface Shift {
   gracePeriodMinutes: number;
   workingHours: number;
   activeDays: string[]; // e.g. ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس"]
+}
+
+export interface AttendanceRuleSettings {
+  checkInGraceMinutes: number; // default: 30
+  earlyLeaveGraceMinutes: number; // default: 5
+  lateCalculationMode: 'from_shift_start' | 'after_grace'; // default: 'from_shift_start'
+  duplicatePunchMinutes: number; // default: 5
+  halfDayMode: 'less_than_half_shift' | 'by_penalty_minutes' | 'either'; // default: 'less_than_half_shift'
+  halfDayPenaltyThresholdMinutes: number; // default: 120
+  overtimeMinThresholdMinutes: number; // default: 30
+  overtimeRoundingMinutes: 1 | 15 | 30; // default: 15
+  overtimeRoundingDirection: 'floor' | 'nearest'; // default: 'floor'
+  requireFullShiftForOvertime: boolean; // default: true
+  largeOvertimeThresholdHours: number; // default: 4
+  holdLargeOvertimeForApproval: boolean; // default: true
+  fridayOvertimeMode: 'all_hours_special_rate' | '8h_base_plus_excess'; // default: 'all_hours_special_rate'
+  fridayOvertimeRate: number; // default: 2.0
+  splitFriday2AtMidnight: boolean; // default: false
+  shift3FridayRule: 'review' | 'friday_1' | 'friday_2' | 'both_allowed'; // default: 'review'
 }
 
 export interface PayrollRecord {
@@ -189,6 +251,8 @@ export interface CompanySettings {
   companyAddress?: string; // عنوان أو اسم مقر الشركة
   enableGeofenceAttendance?: boolean; // تفعيل ميزة حضور الموبايل بالموقع الجغرافي
   allowOutsideGeofenceWithWarning?: boolean; // السماح بالتسجيل خارج النطاق مع إشعار تحذيري
+  // Configurable Attendance, Shifts, Overtime & Half-Day Rules
+  attendanceRules?: AttendanceRuleSettings;
 }
 
 export interface MobilePunchPayload {

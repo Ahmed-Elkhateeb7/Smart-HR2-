@@ -1,5 +1,5 @@
-import { BiometricDevice, BiometricPunchLog, BiometricSyncSettings, Employee, Shift, AttendanceRecord } from '../types';
-import { fixAttendanceRecord } from '../components/AttendanceView';
+import { BiometricDevice, BiometricPunchLog, BiometricSyncSettings, Employee, Shift, AttendanceRecord, AttendanceRuleSettings } from '../types';
+import { makeUtcTimestampMs, processRawPunchesToAttendance, RawPunch } from './attendanceEngine';
 
 export interface DeviceDiagnosticResult {
   success: boolean;
@@ -290,7 +290,8 @@ export function processBiometricPunchesToAttendance(
   employees: Employee[],
   shifts: Shift[],
   existingAttendance: AttendanceRecord[],
-  onAddEmployee?: (emp: Employee) => void
+  onAddEmployee?: (emp: Employee) => void,
+  rules?: Partial<AttendanceRuleSettings>
 ): {
   updatedAttendance: AttendanceRecord[];
   newEmployeesCreated: Employee[];
@@ -306,124 +307,47 @@ export function processBiometricPunchesToAttendance(
     };
   }
 
-  // 1. Sort punches chronologically
-  const sortedPunches = [...punches].sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+  const rawPunches: RawPunch[] = [];
+  for (const p of punches) {
+    const cleanDate = (p.date || p.timestamp?.split(' ')[0] || '').trim();
+    const cleanTime = (p.time || p.timestamp?.split(' ')[1] || '').trim().slice(0, 5);
+    const dtMs = makeUtcTimestampMs(cleanDate, cleanTime);
+    if (!cleanDate || !cleanTime || isNaN(dtMs)) continue;
+
+    const normalizedType: 'check_in' | 'check_out' | 'auto' =
+      p.punchType === 'check_in' || p.punchType === 'break_in'
+        ? 'check_in'
+        : p.punchType === 'check_out' || p.punchType === 'break_out'
+        ? 'check_out'
+        : 'auto';
+
+    rawPunches.push({
+      employeeCode: (p.employeeCode || '').trim(),
+      employeeName: p.employeeName,
+      dateStr: cleanDate,
+      timeStr: cleanTime,
+      dtMs,
+      punchType: normalizedType,
+      sourceFile: p.deviceName || 'biometric_device',
+    });
+  }
+
+  const result = processRawPunchesToAttendance(
+    rawPunches,
+    employees,
+    shifts,
+    existingAttendance,
+    rules,
+    onAddEmployee
   );
 
-  // 2. Group by employeeCode & date
-  const employeeMap = new Map<string, Employee>();
-  employees.forEach((e) => {
-    if (e.id) employeeMap.set(e.id, e);
-    if (e.employeeCode) employeeMap.set(e.employeeCode, e);
-    if (e.iqamaOrIdNumber) employeeMap.set(e.iqamaOrIdNumber, e);
-    const numId = (e.employeeCode || e.id || '').replace(/\D/g, '');
-    if (numId) employeeMap.set(numId, e);
-  });
-
-  const groupedByEmpAndDate = new Map<string, BiometricPunchLog[]>();
-  sortedPunches.forEach((p) => {
-    const key = `${p.employeeCode.trim()}___${p.date.trim()}`;
-    if (!groupedByEmpAndDate.has(key)) {
-      groupedByEmpAndDate.set(key, []);
-    }
-    groupedByEmpAndDate.get(key)!.push(p);
-  });
-
-  const newEmployeesCreated: Employee[] = [];
-  const generatedAttendanceMap = new Map<string, AttendanceRecord>();
-
-  // Load existing records into map
-  existingAttendance.forEach((rec) => {
-    const key = `${rec.employeeId || rec.employeeName}___${rec.date}`;
-    generatedAttendanceMap.set(key, rec);
-  });
-
-  const processedEmployeesSet = new Set<string>();
-
-  groupedByEmpAndDate.forEach((dayPunches, key) => {
-    const [rawCode, dStr] = key.split('___');
-    let matchedEmp = employeeMap.get(rawCode) || employeeMap.get(rawCode.replace(/\D/g, ''));
-
-    if (!matchedEmp) {
-      // Find by name in dayPunches
-      const extractedName = dayPunches[0]?.employeeName;
-      if (extractedName && !extractedName.startsWith('موظف كود')) {
-        matchedEmp = employees.find((e) => e.name.trim() === extractedName.trim());
-      }
-    }
-
-    if (!matchedEmp) {
-      // Auto-register new employee
-      const newEmp: Employee = {
-        id: `emp-bio-${rawCode}`,
-        employeeCode: rawCode,
-        name: dayPunches[0]?.employeeName || `موظف بصمة رقم (${rawCode})`,
-        position: 'موظف بصمة',
-        department: 'عام',
-        iqamaOrIdNumber: rawCode,
-        phone: '',
-        email: '',
-        joinDate: dStr || new Date().toISOString().split('T')[0],
-        iqamaExpiryDate: '',
-        contractType: '',
-        contractExpiryDate: '',
-        bankName: '',
-        bankAccount: '',
-        avatar: '',
-        baseSalary: 0,
-        housingAllowance: 0,
-        transportAllowance: 0,
-        otherAllowances: 0,
-        gosiInsurance: 0,
-        status: 'active',
-      };
-      if (onAddEmployee) {
-        onAddEmployee(newEmp);
-      }
-      newEmployeesCreated.push(newEmp);
-      matchedEmp = newEmp;
-      employeeMap.set(rawCode, newEmp);
-    }
-
-    processedEmployeesSet.add(matchedEmp.id);
-
-    // Extract checkIn and checkOut
-    // Sort times
-    const times = dayPunches.map((p) => p.time.slice(0, 5)).sort();
-    const checkIn = times[0] || '08:00';
-    let checkOut = times.length > 1 ? times[times.length - 1] : '-';
-    if (checkOut === checkIn) {
-      checkOut = '-';
-    }
-
-    const recKey = `${matchedEmp.id}___${dStr}`;
-    const existingRec = generatedAttendanceMap.get(recKey);
-
-    const baseRecord: AttendanceRecord = {
-      id: existingRec?.id || `att-bio-${matchedEmp.id}-${dStr}`,
-      employeeId: matchedEmp.id,
-      employeeName: matchedEmp.name,
-      department: matchedEmp.department || 'عام',
-      date: dStr,
-      checkIn: existingRec && existingRec.checkIn && existingRec.checkIn !== '-' ? existingRec.checkIn : checkIn,
-      checkOut: checkOut !== '-' ? checkOut : (existingRec?.checkOut || '-'),
-      shiftName: existingRec?.shiftName || 'الوردية الصباحية الأساسية',
-      delayMinutes: 0,
-      earlyLeaveMinutes: 0,
-      status: 'present',
-      notes: existingRec?.notes ? `${existingRec.notes} | مزامنة بصمة تلقائية` : 'مزامنة تلقائية من جهاز البصمة',
-    };
-
-    const fixed = fixAttendanceRecord(baseRecord, shifts);
-    generatedAttendanceMap.set(recKey, fixed);
-  });
+  const uniqueEmpIds = new Set(result.newRecordsGenerated.map((r) => r.employeeId));
 
   return {
-    updatedAttendance: Array.from(generatedAttendanceMap.values()),
-    newEmployeesCreated,
+    updatedAttendance: result.updatedAttendance,
+    newEmployeesCreated: result.newEmployeesCreated,
     newLogsCount: punches.length,
-    processedEmployeesCount: processedEmployeesSet.size,
+    processedEmployeesCount: uniqueEmpIds.size,
   };
 }
 

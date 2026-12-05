@@ -452,6 +452,17 @@ export default function App() {
     });
   };
 
+  const mergeAttendanceRecordSafe = (existing: AttendanceRecord, incoming: AttendanceRecord): AttendanceRecord => {
+    const validTime = (t?: string) => !!t && t.trim() !== '' && t.trim() !== '-';
+    return {
+      ...existing,
+      ...incoming,
+      checkIn: validTime(incoming.checkIn) ? incoming.checkIn : (validTime(existing.checkIn) ? existing.checkIn : '-'),
+      checkOut: validTime(incoming.checkOut) ? incoming.checkOut : (validTime(existing.checkOut) ? existing.checkOut : '-'),
+      checkOutDate: incoming.checkOutDate || existing.checkOutDate,
+    };
+  };
+
   const handleAddAttendanceRecord = (newRec: AttendanceRecord) => {
     setAttendanceRecords((prev) => {
       const idx = prev.findIndex(
@@ -459,13 +470,14 @@ export default function App() {
           rec.id === newRec.id ||
           (rec.date === newRec.date && (
             rec.employeeId === newRec.employeeId ||
+            (rec.employeeCode && newRec.employeeCode && rec.employeeCode === newRec.employeeCode) ||
             (rec.employeeName && newRec.employeeName && rec.employeeName.trim() === newRec.employeeName.trim())
           ))
       );
       let updated: AttendanceRecord[];
       if (idx >= 0) {
         const copy = [...prev];
-        copy[idx] = { ...copy[idx], ...newRec };
+        copy[idx] = mergeAttendanceRecordSafe(copy[idx], newRec);
         updated = copy;
       } else {
         updated = [newRec, ...prev];
@@ -949,14 +961,22 @@ export default function App() {
               onRecordPunch={(newRec) => {
                 setAttendanceRecords((prev) => {
                   const existingIdx = prev.findIndex(
-                    (r) => r.employeeId === newRec.employeeId && r.date === newRec.date
+                    (r) =>
+                      r.id === newRec.id ||
+                      (r.date === newRec.date &&
+                        (r.employeeId === newRec.employeeId ||
+                          (r.employeeCode && newRec.employeeCode && r.employeeCode === newRec.employeeCode)))
                   );
+                  let updated: AttendanceRecord[];
                   if (existingIdx >= 0) {
                     const copy = [...prev];
-                    copy[existingIdx] = { ...copy[existingIdx], ...newRec };
-                    return copy;
+                    copy[existingIdx] = mergeAttendanceRecordSafe(copy[existingIdx], newRec);
+                    updated = copy;
+                  } else {
+                    updated = [newRec, ...prev];
                   }
-                  return [newRec, ...prev];
+                  saveAttendanceRecords(updated);
+                  return updated;
                 });
               }}
               onBackToDashboard={() => setActiveTab('attendance')}

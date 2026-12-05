@@ -37,7 +37,12 @@ import {
   GpsLocationResult,
   validateAndProcessPunch
 } from '../../utils/geofence';
-import { getTodayDateString, fixAttendanceRecord } from '../AttendanceView';
+import { getTodayDateString } from '../AttendanceView';
+import {
+  addDaysToDateStr,
+  evaluateAttendanceRecord,
+  timeToMinutes,
+} from '../../utils/attendanceEngine';
 
 interface MobileAttendanceViewProps {
   employees: Employee[];
@@ -216,19 +221,42 @@ export const MobileAttendanceView: React.FC<MobileAttendanceViewProps> = ({
     );
   }, [employees, searchTerm]);
 
-  // Today's attendance for selected employee
+  // Today's & previous open night-shift attendance for selected employee
   const todayStr = getTodayDateString();
+  const yesterdayStr = useMemo(() => addDaysToDateStr(todayStr, -1), [todayStr]);
+
+  const matchesEmpRecord = useCallback(
+    (r: AttendanceRecord) =>
+      !!selectedEmployee &&
+      (r.employeeId === selectedEmployee.id ||
+        r.employeeId === `emp-dat-${selectedEmployee.employeeCode}` ||
+        r.employeeId === selectedEmployee.employeeCode ||
+        (r.employeeCode && r.employeeCode === selectedEmployee.employeeCode) ||
+        (r.employeeName && r.employeeName.trim() === selectedEmployee.name.trim())),
+    [selectedEmployee]
+  );
+
+  const openYesterdayNightRecord = useMemo(() => {
+    if (!selectedEmployee) return null;
+    return (
+      attendanceRecords.find(
+        (r) =>
+          r.date === yesterdayStr &&
+          matchesEmpRecord(r) &&
+          r.checkIn &&
+          r.checkIn !== '-' &&
+          (!r.checkOut || r.checkOut === '-') &&
+          timeToMinutes(r.checkIn) >= 17 * 60
+      ) || null
+    );
+  }, [attendanceRecords, selectedEmployee, yesterdayStr, matchesEmpRecord]);
+
   const todayRecord = useMemo(() => {
     if (!selectedEmployee) return null;
-    return attendanceRecords.find(
-      (r) =>
-        r.date === todayStr &&
-        (r.employeeId === selectedEmployee.id ||
-          r.employeeId === `emp-dat-${selectedEmployee.employeeCode}` ||
-          r.employeeId === selectedEmployee.employeeCode ||
-          (r.employeeName && r.employeeName.trim() === selectedEmployee.name.trim()))
-    );
-  }, [attendanceRecords, selectedEmployee, todayStr]);
+    return attendanceRecords.find((r) => r.date === todayStr && matchesEmpRecord(r)) || null;
+  }, [attendanceRecords, selectedEmployee, todayStr, matchesEmpRecord]);
+
+  const previewRecord = todayRecord || openYesterdayNightRecord;
 
   // Handle Punch (Check-In or Check-Out)
   const handlePunch = async (punchType: 'check_in' | 'check_out') => {
@@ -292,15 +320,32 @@ export const MobileAttendanceView: React.FC<MobileAttendanceViewProps> = ({
     // Process record update into state
     const now = new Date();
     const timeNow = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const nowMins = now.getHours() * 60 + now.getMinutes();
 
     let recordToSave: AttendanceRecord;
+    // If checking out in the morning (<= 12:30) and yesterday has an open night shift check-in, close yesterday's shift!
+    const targetOpenRecord =
+      punchType === 'check_out' && nowMins <= 12 * 60 + 30 && openYesterdayNightRecord
+        ? openYesterdayNightRecord
+        : todayRecord;
 
-    if (todayRecord) {
-      // Update existing record for today
+    const isClosingYesterdayNight =
+      targetOpenRecord !== null &&
+      targetOpenRecord === openYesterdayNightRecord &&
+      targetOpenRecord.date !== todayStr;
+
+    if (targetOpenRecord) {
       recordToSave = {
-        ...todayRecord,
-        checkIn: punchType === 'check_in' ? timeNow : (todayRecord.checkIn && todayRecord.checkIn !== '-' ? todayRecord.checkIn : timeNow),
-        checkOut: punchType === 'check_out' ? timeNow : (todayRecord.checkOut || '-'),
+        ...targetOpenRecord,
+        employeeCode: targetOpenRecord.employeeCode || selectedEmployee.employeeCode,
+        checkIn:
+          punchType === 'check_in'
+            ? timeNow
+            : targetOpenRecord.checkIn && targetOpenRecord.checkIn !== '-'
+            ? targetOpenRecord.checkIn
+            : '-',
+        checkOut: punchType === 'check_out' ? timeNow : targetOpenRecord.checkOut || '-',
+        checkOutDate: punchType === 'check_out' && isClosingYesterdayNight ? todayStr : targetOpenRecord.checkOutDate,
         userLat: activeGps.latitude,
         userLng: activeGps.longitude,
         distanceMeters: result.distanceMeters,
@@ -319,7 +364,12 @@ export const MobileAttendanceView: React.FC<MobileAttendanceViewProps> = ({
         recordToSave.checkOutDistance = result.distanceMeters;
       }
 
-      const fixed = fixAttendanceRecord(recordToSave, shifts);
+      const fixed = evaluateAttendanceRecord(
+        recordToSave,
+        shifts,
+        employees,
+        companySettings.attendanceRules
+      );
       if (onRecordPunch) {
         onRecordPunch(fixed);
       } else if (onUpdateAttendanceRecord) {
@@ -333,6 +383,7 @@ export const MobileAttendanceView: React.FC<MobileAttendanceViewProps> = ({
       recordToSave = {
         id: `att-mobile-${selectedEmployee.id}-${todayStr}-${Date.now()}`,
         employeeId: selectedEmployee.id,
+        employeeCode: selectedEmployee.employeeCode,
         employeeName: selectedEmployee.name,
         department: selectedEmployee.department || 'عام',
         date: todayStr,
@@ -340,8 +391,8 @@ export const MobileAttendanceView: React.FC<MobileAttendanceViewProps> = ({
         checkOut: punchType === 'check_out' ? timeNow : '-',
         delayMinutes: 0,
         earlyLeaveMinutes: 0,
-        status: 'present',
-        shiftName: shifts[0]?.name || 'الوردية الصباحية',
+        status: punchType === 'check_in' ? 'present' : 'missing_punch',
+        shiftName: '',
         userLat: activeGps.latitude,
         userLng: activeGps.longitude,
         distanceMeters: result.distanceMeters,
@@ -356,7 +407,12 @@ export const MobileAttendanceView: React.FC<MobileAttendanceViewProps> = ({
         checkOutDistance: punchType === 'check_out' ? result.distanceMeters : undefined,
       };
 
-      const fixed = fixAttendanceRecord(recordToSave, shifts);
+      const fixed = evaluateAttendanceRecord(
+        recordToSave,
+        shifts,
+        employees,
+        companySettings.attendanceRules
+      );
       if (onRecordPunch) {
         onRecordPunch(fixed);
       } else if (onAddAttendanceRecord) {
@@ -546,15 +602,17 @@ export const MobileAttendanceView: React.FC<MobileAttendanceViewProps> = ({
           {/* Today's Status Preview */}
           <div className="grid grid-cols-2 gap-2 text-center pt-1">
             <div className="p-2.5 rounded-2xl bg-slate-950/50 border border-slate-800/80">
-              <span className="text-[10px] font-bold text-slate-400 block mb-0.5">وقت حضور اليوم</span>
+              <span className="text-[10px] font-bold text-slate-400 block mb-0.5">
+                {previewRecord && previewRecord.date !== todayStr ? `حضور وردية ليلية (${previewRecord.date})` : 'وقت حضور اليوم'}
+              </span>
               <span className="text-xs font-black text-emerald-400 font-mono">
-                {todayRecord?.checkIn && todayRecord.checkIn !== '-' ? todayRecord.checkIn : 'لم يُسجل بعد'}
+                {previewRecord?.checkIn && previewRecord.checkIn !== '-' ? previewRecord.checkIn : 'لم يُسجل بعد'}
               </span>
             </div>
             <div className="p-2.5 rounded-2xl bg-slate-950/50 border border-slate-800/80">
-              <span className="text-[10px] font-bold text-slate-400 block mb-0.5">وقت انصراف اليوم</span>
+              <span className="text-[10px] font-bold text-slate-400 block mb-0.5">وقت الانصراف</span>
               <span className="text-xs font-black text-amber-400 font-mono">
-                {todayRecord?.checkOut && todayRecord.checkOut !== '-' ? todayRecord.checkOut : 'لم يُسجل بعد'}
+                {previewRecord?.checkOut && previewRecord.checkOut !== '-' ? previewRecord.checkOut : 'لم يُسجل بعد'}
               </span>
             </div>
           </div>
