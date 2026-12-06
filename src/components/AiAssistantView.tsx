@@ -28,7 +28,7 @@ import {
   Asset,
   Department
 } from '../types';
-import { generateSmartInteractiveHrReply } from '../utils/smartHrBot';
+import { generateSmartInteractiveHrReply, generateInteractiveSuggestions } from '../utils/smartHrBot';
 
 interface AiAssistantViewProps {
   onApplyJdToOnboarding?: (jdTitle: string) => void;
@@ -43,6 +43,41 @@ interface AiAssistantViewProps {
 
 const INITIAL_BOT_MESSAGE =
   'مرحباً بك في المساعد الذكي التفاعلي لنظام Smart HR! 👋\n\nأنا متصل ببيانات شركتك الحية وجاهز لمساعدتك فوراً في:\n• الاستعلام عن أي موظف بالاسم أو الكود (الراتب، الحضور، السلف، العهد)\n• حساب مكافأة نهاية الخدمة، الساعات الإضافية (Overtime)، التأمينات والضرائب بأي أرقام تكتبها\n• شرح ضوابط الإجازات والجزاءات وفق قانون العمل\n• صياغة الخطابات الرسمية (لفت نظر، إنذار، شهادة خبرة، عقود) وأسئلة المقابلات\n\nاكتب سؤالك بالأسفل أو اختر أحد الاختصارات السريعة للبدء!';
+
+const INITIAL_SUGGESTIONS = [
+  'أهلاً! أنت مين وبتعمل إيه؟',
+  'اعطني ملخص وإحصائيات الموظفين والرواتب',
+  'احسب مكافأة نهاية الخدمة لراتب 15000 بعد 5 سنوات',
+  'ما هي ضوابط وأرصدة الإجازات؟',
+];
+
+function renderFormattedMessage(text: string) {
+  return text.split('\n').map((line, lineIdx) => {
+    const tokens = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+    return (
+      <React.Fragment key={lineIdx}>
+        {tokens.map((part, partIdx) => {
+          if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+            return (
+              <strong key={partIdx} className="font-extrabold">
+                {part.slice(2, -2)}
+              </strong>
+            );
+          }
+          if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+            return (
+              <em key={partIdx} className="italic opacity-90">
+                {part.slice(1, -1)}
+              </em>
+            );
+          }
+          return <React.Fragment key={partIdx}>{part}</React.Fragment>;
+        })}
+        {lineIdx < text.split('\n').length - 1 && <br />}
+      </React.Fragment>
+    );
+  });
+}
 
 export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
   employees = [],
@@ -65,11 +100,14 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
   const [copiedJd, setCopiedJd] = useState(false);
 
   // Chat Assistant State
-  const [messages, setMessages] = useState<Array<{ sender: 'user' | 'bot'; text: string; timestamp?: string }>>([
+  const [messages, setMessages] = useState<
+    Array<{ sender: 'user' | 'bot'; text: string; timestamp?: string; suggestions?: string[] }>
+  >([
     {
       sender: 'bot',
       text: INITIAL_BOT_MESSAGE,
       timestamp: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      suggestions: INITIAL_SUGGESTIONS,
     },
   ]);
   const [chatInput, setChatInput] = useState('');
@@ -192,17 +230,30 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
       const replyTime = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 
       if (data && data.success && data.reply && String(data.reply).trim()) {
-        setMessages((prev) => [...prev, { sender: 'bot', text: data.reply, timestamp: replyTime }]);
+        const replySuggestions =
+          Array.isArray(data.suggestions) && data.suggestions.length > 0
+            ? data.suggestions
+            : generateInteractiveSuggestions(userMsg, data.reply, hrContextPayload);
+        setMessages((prev) => [
+          ...prev,
+          { sender: 'bot', text: data.reply, timestamp: replyTime, suggestions: replySuggestions },
+        ]);
       } else {
-        // Instant high-accuracy domain engine fallback
         const fastReply = generateSmartInteractiveHrReply(userMsg, updatedHistory, hrContextPayload);
-        setMessages((prev) => [...prev, { sender: 'bot', text: fastReply, timestamp: replyTime }]);
+        const fastSuggestions = generateInteractiveSuggestions(userMsg, fastReply, hrContextPayload);
+        setMessages((prev) => [
+          ...prev,
+          { sender: 'bot', text: fastReply, timestamp: replyTime, suggestions: fastSuggestions },
+        ]);
       }
     } catch {
-      // Never show "تعذر الاتصال بالخادم" error: respond immediately using local smart HR engine
       const replyTime = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
       const fastReply = generateSmartInteractiveHrReply(userMsg, updatedHistory, hrContextPayload);
-      setMessages((prev) => [...prev, { sender: 'bot', text: fastReply, timestamp: replyTime }]);
+      const fastSuggestions = generateInteractiveSuggestions(userMsg, fastReply, hrContextPayload);
+      setMessages((prev) => [
+        ...prev,
+        { sender: 'bot', text: fastReply, timestamp: replyTime, suggestions: fastSuggestions },
+      ]);
     } finally {
       setIsSendingChat(false);
     }
@@ -219,6 +270,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
         sender: 'bot',
         text: INITIAL_BOT_MESSAGE,
         timestamp: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+        suggestions: INITIAL_SUGGESTIONS,
       },
     ]);
   };
@@ -239,6 +291,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
   };
 
   const quickPrompts = [
+    { label: '👋 أهلاً! عرفني بنفسك', prompt: 'أهلاً! أنت مين وبتعمل إيه؟', icon: Bot },
     { label: '📊 إحصائيات الموظفين والرواتب', prompt: 'اعطني ملخص وإحصائيات الموظفين والرواتب في النظام', icon: Users },
     { label: '🧮 حساب نهاية الخدمة', prompt: 'احسب مكافأة نهاية الخدمة لراتب 15000 بعد 7 سنوات خدمة', icon: Calculator },
     { label: '⏱️ حساب الساعات الإضافية', prompt: 'احسب أجر 12 ساعة عمل إضافي لراتب 14000', icon: Clock },
@@ -521,14 +574,33 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
 
                 <div className="flex flex-col gap-1 max-w-2xl">
                   <div
-                    className={`p-4 rounded-2xl leading-relaxed font-medium whitespace-pre-wrap ${
+                    className={`p-4 rounded-2xl leading-relaxed font-medium ${
                       msg.sender === 'user'
-                        ? 'bg-blue-600 text-white rounded-tr-none shadow-sm'
+                        ? 'bg-blue-600 text-white rounded-tr-none shadow-sm whitespace-pre-wrap'
                         : 'bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-tl-none border border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    {msg.text}
+                    {msg.sender === 'bot' ? renderFormattedMessage(msg.text) : msg.text}
                   </div>
+
+                  {msg.sender === 'bot' &&
+                    index === messages.length - 1 &&
+                    msg.suggestions &&
+                    msg.suggestions.length > 0 &&
+                    !isSendingChat && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        {msg.suggestions.map((suggestion, sIdx) => (
+                          <button
+                            key={sIdx}
+                            type="button"
+                            onClick={() => sendMessageText(suggestion)}
+                            className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/70 hover:bg-blue-600 hover:text-white hover:border-blue-600 text-[11px] font-bold transition-all cursor-pointer"
+                          >
+                            {suggestion}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                   <div className={`flex items-center gap-2 px-1 text-[10px] text-slate-400 ${msg.sender === 'user' ? 'justify-end' : 'justify-between'}`}>
                     {msg.timestamp && <span>{msg.timestamp}</span>}

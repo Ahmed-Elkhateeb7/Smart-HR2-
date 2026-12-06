@@ -11,6 +11,24 @@ export interface HrContextData {
   currencySymbol?: string;
 }
 
+export function normalizeArabicText(text: string): string {
+  return (text || '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '') // remove tashkeel & tatweel
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .trim()
+    .toLowerCase();
+}
+
+function containsArabicWord(text: string, word: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(?:^|[\\s،؟?!.,;:"'()\\-])${escaped}(?=$|[\\s،؟?!.,;:"'()\\-])`, 'i');
+  return regex.test(text);
+}
+
 export function generateSmartInteractiveHrReply(
   rawMessage: string,
   history: Array<{ sender: 'user' | 'bot'; text: string }> = [],
@@ -18,6 +36,7 @@ export function generateSmartInteractiveHrReply(
 ): string {
   const msg = (rawMessage || '').trim();
   const q = msg.toLowerCase();
+  const nq = normalizeArabicText(msg);
   const employees: any[] = Array.isArray(hrContext?.employees) ? hrContext.employees : [];
   const attendance: any[] = Array.isArray(hrContext?.attendance) ? hrContext.attendance : [];
   const payroll: any[] = Array.isArray(hrContext?.payroll) ? hrContext.payroll : [];
@@ -34,6 +53,243 @@ export function generateSmartInteractiveHrReply(
   const lastUserMsg = history.length >= 2 ? history[history.length - 2]?.text || '' : '';
   const lastBotMsg = history.length >= 1 ? history[history.length - 1]?.text || '' : '';
   const combinedContext = `${lastUserMsg} ${lastBotMsg} ${msg}`.toLowerCase();
+
+  // Resolve last discussed employee from recent conversation history for follow-ups
+  let contextEmp: any = null;
+  if (employees.length > 0 && history.length > 0) {
+    for (let i = history.length - 1; i >= Math.max(0, history.length - 6); i--) {
+      const hText = history[i]?.text || '';
+      const profileMatch = hText.match(/ملف الموظف الكامل:\s*([^\n*]+)/);
+      if (profileMatch && profileMatch[1]) {
+        const found = employees.find((e) => e?.name && e.name.trim() === profileMatch[1].trim());
+        if (found) {
+          contextEmp = found;
+          break;
+        }
+      }
+      const normH = normalizeArabicText(hText);
+      const foundInMsg = employees.find((e) => e?.name && normH.includes(normalizeArabicText(e.name)));
+      if (foundInMsg) {
+        contextEmp = foundInMsg;
+        break;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------
+  // 0. Pure Greetings, Introductions, Small Talk & Capabilities
+  // -------------------------------------------------------------
+  const hasSpecificDomainIntent =
+    numbersInMsg.length > 0 ||
+    nq.includes('نهايه الخدم') ||
+    nq.includes('اضافي') ||
+    nq.includes('اوفر تايم') ||
+    nq.includes('تامين') ||
+    nq.includes('ضريب') ||
+    nq.includes('اجاز') ||
+    nq.includes('سلف') ||
+    nq.includes('عهد') ||
+    nq.includes('انذار') ||
+    nq.includes('لفت نظر') ||
+    nq.includes('شهاده خبر') ||
+    nq.includes('عرض عمل') ||
+    nq.includes('احصائيات') ||
+    nq.includes('ملخص') ||
+    nq.includes('استقال') ||
+    nq.includes('اختبار');
+
+  const greetingTriggers = [
+    'اهلا', 'اهلين', 'اهلا وسهلا', 'يا هلا', 'هلا', 'مرحبا', 'مرحب', 'مراحب',
+    'سلام', 'السلام عليكم', 'سلام عليكم', 'صباح الخير', 'صباح النور',
+    'مساء الخير', 'مساء النور', 'ازيك', 'ازي حضرتك', 'عامل ايه', 'عامله ايه',
+    'اخبارك', 'ايه الاخبار', 'كيف حالك', 'كيف الحال', 'شلونك',
+    'هاي', 'هالو', 'الو', 'hello', 'hi', 'hey', 'good morning', 'good evening',
+    'لو سمحت', 'ممكن سؤال', 'بعد اذنك', 'يا فندم', 'يا بوت', 'يا مساعد'
+  ];
+
+  const identityTriggers = [
+    'من انت', 'مين انت', 'انت مين', 'انت ايه', 'اسمك ايه', 'ما اسمك', 'شو اسمك',
+    'عرف نفسك', 'عرفني بنفسك', 'عرفنا بنفسك', 'نبذه عنك', 'معلومات عنك',
+    'وظيفتك', 'ما هو دورك', 'دورك ايه', 'انت شغال ازاي', 'بتشتغل ازاي',
+    'who are you', 'what is your name', 'introduce yourself'
+  ];
+
+  const capabilityTriggers = [
+    'بتعمل ايه', 'بتعرف تعمل ايه', 'تقدر تعمل ايه', 'تقدر تساعدني في ايه',
+    'هتساعدني في ايه', 'ممكن تساعدني', 'ساعدني', 'مساعده', 'عايز مساعده',
+    'ايه خدماتك', 'ايه مميزاتك', 'ممكن اسال في ايه', 'ابدا ازاي', 'فهمني',
+    'what can you do', 'help me', 'help'
+  ];
+
+  const thanksTriggers = [
+    'شكرا', 'متشكر', 'تشكر', 'تسلم', 'تسلم ايدك', 'يعطيك العافيه', 'ربنا يخليك',
+    'جزاك الله', 'ممتاز', 'رائع', 'عظيم', 'برافو', 'شاطر', 'احسنت', 'كفو',
+    'thanks', 'thank you', 'great', 'awesome'
+  ];
+
+  const farewellTriggers = [
+    'باي', 'مع السلامه', 'في امان الله', 'اشوفك بعدين', 'تصبح علي خير', 'سلامو عليكو', 'bye', 'goodbye'
+  ];
+
+  const isGreeting = greetingTriggers.some((t) => nq === t || containsArabicWord(nq, t) || nq.startsWith(t + ' '));
+  const isIdentity = identityTriggers.some((t) => nq.includes(t));
+  const isCapability = capabilityTriggers.some((t) => nq.includes(t));
+  const isThanks = thanksTriggers.some((t) => nq === t || containsArabicWord(nq, t));
+  const isFarewell = farewellTriggers.some((t) => nq === t || containsArabicWord(nq, t));
+
+  // User introduces themselves (e.g., "اسمي احمد", "انا محمد")
+  const selfIntroMatch = msg.match(/^(?:أنا|انا|اسمي|إسمي)\s+([\u0600-\u06FFa-zA-Z]{2,20})(?:\s+([\u0600-\u06FFa-zA-Z]{2,20}))?$/);
+  if (selfIntroMatch && !isIdentity && !isCapability && !hasSpecificDomainIntent) {
+    const userName = [selfIntroMatch[1], selfIntroMatch[2]].filter(Boolean).join(' ');
+    if (userName !== 'مين' && userName !== 'موظف') {
+      return `تشرفت بمعرفتك يا **${userName}**! 😊 أهلاً بك في نظام **Smart HR**.
+
+أنا مساعدك الشخصي للموارد البشرية، ويسعدني جداً العمل معك اليوم!
+لدي صلاحية الوصول اللحظي لبيانات **${employees.length} موظف** في **${departments.length || 'جميع'} أقسام** لمساعدتك فوراً في أي استفسار أو حساب.
+
+تحب نبدأ بإيه يا **${userName}**؟ يمكنك اختيار أحد المقترحات بالأسفل أو كتابة سؤالك مباشرة!`;
+    }
+  }
+
+  if (isFarewell && !hasSpecificDomainIntent) {
+    return `مع السلامة! 👋 سعدت جداً بمساعدتك اليوم.
+أنا موجود هنا في أي وقت تحتاج فيه لاستعلام عن موظف، حساب مستحقات، أو صياغة خطاب رسمي. يومك سعيد ومثمر! ✨`;
+  }
+
+  if (isThanks && !hasSpecificDomainIntent && nq.split(/\s+/).length <= 6) {
+    return `العفو، تحت أمرك دائماً! 🌟 سعيد إني قدرت أفيدك.
+هل في أي استفسار تاني يخص الموظفين، الرواتب، أو لوائح العمل تحب نراجعه سوا دلوقتي؟`;
+  }
+
+  if (isIdentity && !hasSpecificDomainIntent) {
+    const sampleEmp = employees[0]?.name;
+    return `أهلاً بك! أنا **Smart HR Bot** — المساعد الذكي التفاعلي المخصص لإدارة الموارد البشرية وشؤون العاملين 🤖✨
+
+📌 **مين أنا ودوري إيه؟**
+أنا مستشارك الرقمي المدمج مباشرة داخل نظام **Smart HR**، تم تصميمي عشان أكون أسرع وأدق أداة معاك في الشغل اليومي:
+• **متصل لحظياً بقاعدة البيانات:** أقرأ بيانات **${employees.length} موظف**، **${attendance.length} سجل حضور**، **${loans.length} سلفة**، و**${payroll.length} مسير رواتب** في ثوانٍ.
+• **خبير لوائح وحسابات:** أطبّق معادلات قانون العمل، التأمينات الاجتماعية (11% و 18.75%)، ضريبة كسب العمل، والإضافي ومكافأة نهاية الخدمة بدقة فورية.
+• **كاتب إداري جاهز:** أصيغ لك خطابات لفت النظر، الإنذارات، شهادات الخبرة، وعروض العمل الرسمية جاهزة للنسخ والطباعة.
+
+${sampleEmp ? `💡 *جرّب تسألني مثلاً: "بيانات الموظف ${sampleEmp}" أو "بتعرف تعمل إيه؟"*` : `💡 *جرّب تسألني عن إحصائيات النظام أو أي حساب مالي تحتاجه!*`}`;
+  }
+
+  if (isCapability && !hasSpecificDomainIntent) {
+    const sampleEmp = employees[0]?.name || 'أحمد محمد';
+    return `أقدر أساعدك في حاجات كتير جداً وبسرعة فورية! ⚡ إليك أهم الحاجات اللي تقدر تطلبها مني دلوقتي:
+
+1️⃣ **البحث الفوري عن أي موظف:**
+اكتب اسمه أو كوده (مثلاً: *"بيانات ${sampleEmp}"*) وهجيبلك راتبه الأساسي، الحافز، البدلات، التأمينات، السلف، العهد، وسجل تأخيراته.
+
+2️⃣ **الحسابات المالية وقانون العمل:**
+• *"احسب نهاية الخدمة لراتب 15000 بعد 6 سنوات"*
+• *"احسب إضافي 10 ساعات لراتب 12000"*
+• *"احسب التأمينات والضريبة لراتب 18000"*
+
+3️⃣ **صياغة الخطابات والنماذج الرسمية:**
+اطلب *"نموذج لفت نظر"* أو *"شهادة خبرة"* أو *"عرض عمل"* وهكتبهولك فوراً جاهز للنسخ.
+
+4️⃣ **استشارات اللوائح والإجازات والتوظيف:**
+اسألني عن فترة الاختبار، الاستقالة ومهلة الإخطار، أرصدة الإجازات، أسئلة المقابلات (STAR)، أو طريقة استخدام نظام **Smart HR**.
+
+تحب نجرب أي واحدة منهم دلوقتي؟ 👇`;
+  }
+
+  if (isGreeting && !hasSpecificDomainIntent) {
+    let greetingPrefix = 'أهلاً وسهلاً بك! 👋';
+    if (nq.includes('سلام عليكم') || nq.includes('السلام عليكم') || nq === 'سلام') {
+      greetingPrefix = 'وعليكم السلام ورحمة الله وبركاته! 👋✨';
+    } else if (nq.includes('صباح')) {
+      greetingPrefix = 'صباح الخير والنشاط! ☀️👋';
+    } else if (nq.includes('مساء')) {
+      greetingPrefix = 'مساء الخير والنور! 🌙👋';
+    } else if (nq.includes('ازيك') || nq.includes('عامل ايه') || nq.includes('اخبارك') || nq.includes('كيف حالك')) {
+      greetingPrefix = 'أهلاً بك! أنا بخير وبكامل جاهزيتي لمساعدتك 😊👋';
+    }
+
+    const sampleEmp = employees[0]?.name;
+    return `${greetingPrefix}
+
+أنا **مساعد الموارد البشرية الذكي (Smart HR Bot)**، متصل حالياً ببيانات شركتك الحية (**${employees.length} موظف** مسجلين بالنظام).
+
+تحب أساعدك في إيه النهاردة؟ تقدر مثلاً:
+• تسألني **"أنت مين وبتعمل إيه؟"** لو حابب تتعرف على إمكانياتي
+• تكتب **اسم أو كود أي موظف**${sampleEmp ? ` (زي: *${sampleEmp}*)` : ''} لعرض ملفه وراتبه فوراً
+• تطلب حساب **نهاية الخدمة / الإضافي / التأمينات** لأي مبلغ
+• أو تختار أي سؤال جاهز من الاقتراحات اللي تحت 👇`;
+  }
+
+  // -------------------------------------------------------------
+  // 0.5 Multi-turn Follow-ups on Last Discussed Employee
+  // -------------------------------------------------------------
+  const isAffirmative = ['نعم', 'اه', 'ايوه', 'اكيد', 'موافق', 'تمام', 'يلا', 'اعمل كده', 'اتفضل'].some(
+    (w) => nq === w || containsArabicWord(nq, w)
+  );
+  if (contextEmp && isAffirmative && nq.split(/\s+/).length <= 4 && lastBotMsg.includes('خطاب إداري')) {
+    return `ممتاز! تحب ننفذ أي إجراء للموظف **${contextEmp.name}**؟
+اختر المطلوب أو اكتبه لي مباشرة:
+1️⃣ **حساب مكافأة نهاية الخدمة** بناءً على راتبه (${Number(contextEmp.baseSalary || 0).toLocaleString()} ${currency})
+2️⃣ **صياغة خطاب لفت نظر / إنذار** باسمه وبياناته الرسمية
+3️⃣ **إصدار شهادة خبرة** جاهزة للطباعة باسمه`;
+  }
+
+  if (
+    contextEmp &&
+    (nq.includes('نهايه خدمت') || nq.includes('مكافات') || nq.includes('مستحقاته') || nq.includes('نهايه خدمه الموظف')) &&
+    numbersInMsg.length === 0
+  ) {
+    const salary = Number(contextEmp.baseSalary || 0) + Number(contextEmp.incentive || 0) + Number(contextEmp.housingAllowance || 0) + Number(contextEmp.transportAllowance || 0) + Number(contextEmp.otherAllowances || 0);
+    const joinYear = contextEmp.joinDate ? new Date(contextEmp.joinDate).getFullYear() : NaN;
+    const years = !isNaN(joinYear) ? Math.max(1, new Date().getFullYear() - joinYear) : 5;
+    const first5 = Math.min(years, 5);
+    const after5 = Math.max(0, years - 5);
+    const totalReward = first5 * (salary * 0.5) + after5 * salary;
+    return `🧮 **تقدير مكافأة نهاية الخدمة للموظف: ${contextEmp.name}**
+• **الأجر الشامل المحتسب:** ${salary.toLocaleString()} ${currency}
+• **مدة الخدمة التقديرية:** ${years} سنوات (تاريخ الالتحاق: ${contextEmp.joinDate || 'غير مسجل'})
+• **إجمالي المكافأة الكاملة (إنهاء/تقاعد):** **${totalReward.toLocaleString()} ${currency}**
+${years >= 2 && years < 5 ? `• **في حالة الاستقالة (ثلث المكافأة):** **${Math.round(totalReward / 3).toLocaleString()} ${currency}**` : years >= 5 && years < 10 ? `• **في حالة الاستقالة (ثلثي المكافأة):** **${Math.round((totalReward * 2) / 3).toLocaleString()} ${currency}**` : ''}
+
+💡 *إذا أردت الحساب بعدد سنوات محدد، اكتب مثلاً: "احسب نهاية الخدمة لراتب ${salary} بعد 7 سنوات".*`;
+  }
+
+  if (
+    contextEmp &&
+    (nq.includes('لفت نظر') || nq.includes('انذار') || nq.includes('شهاده خبر') || nq.includes('خطاب')) &&
+    (nq.includes('اسمه') || nq.includes('ليه') || nq.includes('له') || nq.includes('الموظف') || nq.split(/\s+/).length <= 5)
+  ) {
+    if (nq.includes('خبر')) {
+      return `📄 **شهادة خبرة معتمدة جاهزة للموظف: ${contextEmp.name}**
+
+---
+**التاريخ:** ${new Date().toLocaleDateString('ar-EG')}
+
+**شـهـادة خـبـرة وعـمـل**
+
+تشهد إدارة الموارد البشرية بأن السيد/ **${contextEmp.name}**، يحمل رقم قومي (**${contextEmp.nationalId || contextEmp.iqamaOrIdNumber || '........................'}**)، وكود وظيفي (**${contextEmp.employeeCode || '----'}**)، قد عمل لدينا بوظيفة (**${contextEmp.position || 'موظف'}**) في قسم (**${contextEmp.department || 'العام'}**)، وذلك اعتباراً من **${contextEmp.joinDate || '..../..../202'}** وحتى تاريخه.
+
+وقد كان خلال فترة عمله مثالاً للالتزام والكفاءة المهنية، وقد أُعطيت له هذه الشهادة بناءً على طلبه لتقديمها إلى من يهمه الأمر.
+
+**مدير الموارد البشرية:** .................... | **خاتم الشركة:** ....................
+---`;
+    }
+    return `📄 **خطاب لفت نظر إداري جاهز للموظف: ${contextEmp.name}**
+
+---
+**التاريخ:** ${new Date().toLocaleDateString('ar-EG')}
+**إلى السيد/ة:** ${contextEmp.name} — **الكود الوظيفي:** ${contextEmp.employeeCode || '----'}
+**القسم:** ${contextEmp.department || 'غير محدد'} — **المسمى الوظيفي:** ${contextEmp.position || 'غير محدد'}
+
+**الموضوع: لفت نظر بخصوص الالتزام بضوابط العمل ومواعيده الرسمية**
+
+تحية طيبة وبعد،،
+بالإشارة إلى مراجعة سجلات الحضور والتقارير الإدارية، تلاحظ للإدارة عدم الالتزام بمواعيد الحضور والانصراف المقررة خلال الفترة الماضية.
+وحيث إن هذا المسلك يتعارض مع لائحة تنظيم العمل، فإن الإدارة توجه لسيادتكم هذا الإخطار الرسمي بلفت النظر مع ضرورة الالتزام التام مستقبلاً لتجنب تطبيق الجزاءات المنصوص عليها قانوناً.
+
+**وتفضلوا بقبول فائق التقدير والاحترام،،**
+**مدير الموارد البشرية:** .................... | **توقيع الموظف بالعلم:** ....................
+---`;
+  }
 
   // -------------------------------------------------------------
   // 1. Live Employee Search (استعلام فوري عن موظف مسجل في النظام)
@@ -171,12 +427,9 @@ ${deptEmployees
   }
 
   // -------------------------------------------------------------
-  // 3. Greetings & Introductions (التحيات والتعريف)
+  // 3. Fallback Greeting / Intro Check (for mixed or accented greetings)
   // -------------------------------------------------------------
-  if (
-    /^(سلام|السلام عليكم|مرحبا|اهلا|أهلا|صباح الخير|مساء الخير|ازيك|إزيك|عامل ايه|هاي|hello|hi|مرحب|هلا|تحية)\b/i.test(msg) ||
-    (q.includes('من انت') || q.includes('من أنت') || q.includes('عرف نفسك') || q.includes('مين انت') || q.includes('مين أنت') || q.includes('وظيفتك'))
-  ) {
+  if (isGreeting || isIdentity || isCapability) {
     return `أهلاً وسهلاً بك! 👋 أنا **مساعد الموارد البشرية الذكي (Smart HR Bot)**.
 أنا متصل مباشرة بالقاعدة الحية لشركتك (${employees.length} موظف مسجل) وجاهز للرد الفوري على كل ما يخص:
 
@@ -186,7 +439,7 @@ ${deptEmployees
 4️⃣ **الصياغة الإدارية الفورية:** خطابات الإنذار ولفت النظر، شهادات الخبرة، عروض العمل (Job Offers)، وأسئلة المقابلات الشخصية.
 5️⃣ **استخدام نظام Smart HR:** شرح كيفية إضافة موظف، اعتماد الرواتب، تسجيل البصمة أو حضور الموبايل.
 
-اكتب سؤالك بحرية أو جرب: *"احسب مكافأة نهاية الخدمة لراتب 15000 بعد 6 سنوات"* أو *"اعطني إحصائيات الموظفين والرواتب"*!`;
+اكتب سؤالك بحرية أو اختر من الاقتراحات التفاعلية بالأسفل!`;
   }
 
   // -------------------------------------------------------------
@@ -728,13 +981,92 @@ ${
   // -------------------------------------------------------------
   // 18. Default Smart HR Consultation (استشارة تفاعلية شاملة)
   // -------------------------------------------------------------
-  return `مرحباً بك! بخصوص استفسارك حول: **"${msg}"** 💡
+  return `بخصوص استفسارك: **"${msg}"** 💡
 
-بصفتي مساعد الموارد البشرية لنظام **Smart HR** (المتصل حالياً بـ **${employees.length} موظف** مسجل)، يمكنني إفادتك فوراً بالتالي:
-• **للاستعلام عن موظف:** اكتب اسمه أو كوده لمعرفة تفاصيل راتبه، بدلاته، حضوره، وسلفه.
-• **للحسابات المالية الدقيقة:** اكتب مثلاً *"احسب إضافي 12 ساعة لراتب 15000"* أو *"احسب مكافأة نهاية الخدمة لراتب 18000 بعد 6 سنوات"*.
-• **للصياغات الإدارية:** اطلب *"نموذج إنذار غياب"*، *"شهادة خبرة"*، أو *"عرض عمل وظيفي"*.
-• **للقوانين واللوائح:** اسألني عن فترات الاختبار، الاستقالة والإخطار، الإجازات، أو لائحة الجزاءات.
+أنا **Smart HR Bot** (متصل حالياً بـ **${employees.length} موظف** في النظام)، وأقدر أساعدك فوراً لو وضّحتلي أكتر إيه اللي محتاج تعرفه:
+• **استعلام عن موظف:** اكتب اسمه أو كوده لمعرفة راتبه، حضوره، وسلفه.
+• **حسابات مالية فورية:** مثلاً *"احسب إضافي 12 ساعة لراتب 15000"* أو *"احسب نهاية الخدمة لراتب 18000 بعد 6 سنوات"*.
+• **خطابات رسمية جاهزة:** اطلب *"نموذج إنذار غياب"*، *"شهادة خبرة"*، أو *"عرض عمل"*.
+• **قوانين العمل:** اسأل عن الإجازات، فترة الاختبار، الاستقالة، أو لائحة الجزاءات.
 
-كيف تفضل أن نساعدك في هذه الخطوة؟`;
+اختر أحد الأزرار التفاعلية بالأسفل أو اكتب سؤالك بكلمات أوضح! 👇`;
 }
+
+export function generateInteractiveSuggestions(
+  rawMessage: string,
+  botReply: string,
+  hrContext: HrContextData = {}
+): string[] {
+  const nq = normalizeArabicText(rawMessage || '');
+  const nr = normalizeArabicText(botReply || '');
+  const employees: any[] = Array.isArray(hrContext?.employees) ? hrContext.employees : [];
+  const sampleEmp = employees[0]?.name;
+
+  if (nr.includes('ملف الموظف الكامل')) {
+    return [
+      'احسب نهاية خدمته',
+      'اكتب له شهادة خبرة',
+      'اكتب له خطاب لفت نظر',
+      'اعطني إحصائيات الموظفين والرواتب',
+    ];
+  }
+
+  if (nq.includes('اهلا') || nq.includes('سلام') || nq.includes('مرحبا') || nq.includes('صباح') || nq.includes('مساء') || nq.includes('ازيك') || nq.includes('هاي')) {
+    return [
+      'أنت مين وبتعمل إيه؟',
+      'تقدر تساعدني في إيه؟',
+      ...(sampleEmp ? [`بيانات الموظف ${sampleEmp}`] : []),
+      'اعطني إحصائيات الموظفين والرواتب',
+    ].slice(0, 4);
+  }
+
+  if (
+    nq.includes('من انت') ||
+    nq.includes('مين انت') ||
+    nq.includes('انت مين') ||
+    nq.includes('عرف نفسك') ||
+    nq.includes('اسمك') ||
+    nq.includes('بتعمل ايه') ||
+    nq.includes('تقدر تساعدني') ||
+    nq.includes('مساعده')
+  ) {
+    return [
+      ...(sampleEmp ? [`بيانات الموظف ${sampleEmp}`] : []),
+      'اعطني إحصائيات الموظفين والرواتب',
+      'احسب مكافأة نهاية الخدمة لراتب 15000 بعد 5 سنوات',
+      'اكتب لي نموذج شهادة خبرة',
+    ].slice(0, 4);
+  }
+
+  if (nr.includes('نهايه الخدمه')) {
+    return [
+      'احسب التأمينات والضريبة لراتب 15000',
+      'احسب إضافي 10 ساعات لراتب 15000',
+      'ما هي أحكام الاستقالة ومهلة الإخطار؟',
+    ];
+  }
+
+  if (nr.includes('الساعات الاضافيه') || nr.includes('تامينات')) {
+    return [
+      'احسب مكافأة نهاية الخدمة لراتب 15000 بعد 5 سنوات',
+      'ما هي ضوابط وأرصدة الإجازات؟',
+      'اعطني ملخص وإحصائيات الموظفين والرواتب',
+    ];
+  }
+
+  if (nr.includes('اجازات') || nr.includes('اختبار') || nr.includes('استقاله')) {
+    return [
+      'ما هي لائحة الجزاءات والتأخير؟',
+      'اكتب لي نموذج خطاب لفت نظر',
+      'احسب نهاية الخدمة لراتب 12000 بعد 4 سنوات',
+    ];
+  }
+
+  return [
+    'أنت مين وبتعمل إيه؟',
+    'اعطني إحصائيات الموظفين والرواتب',
+    'احسب نهاية الخدمة لراتب 15000 بعد 6 سنوات',
+    'ما هي ضوابط وأرصدة الإجازات؟',
+  ];
+}
+

@@ -137,26 +137,30 @@ app.post('/api/ai/job-description', async (req, res) => {
   }
 });
 
-import { generateSmartInteractiveHrReply } from './src/utils/smartHrBot';
+import { generateSmartInteractiveHrReply, generateInteractiveSuggestions } from './src/utils/smartHrBot';
 
 // AI Endpoint 2: Smart HR Assistant Chat
 app.post('/api/ai/chat', async (req, res) => {
   const { message = '', history = [], hrContext = {} } = req.body || {};
 
+  const sendInstantFallback = () => {
+    const reply = generateSmartInteractiveHrReply(message, history, hrContext);
+    const suggestions = generateInteractiveSuggestions(message, reply, hrContext);
+    return res.json({ success: true, reply, suggestions });
+  };
+
   try {
     const ai = getGemini();
 
     if (!ai) {
-      return res.json({
-        success: true,
-        reply: generateSmartInteractiveHrReply(message, history, hrContext),
-      });
+      return sendInstantFallback();
     }
 
     // Build live context summary for Gemini
     const employees: any[] = Array.isArray(hrContext?.employees) ? hrContext.employees : [];
     const loans: any[] = Array.isArray(hrContext?.loans) ? hrContext.loans : [];
     const attendance: any[] = Array.isArray(hrContext?.attendance) ? hrContext.attendance : [];
+    const departments: any[] = Array.isArray(hrContext?.departments) ? hrContext.departments : [];
     const currency = hrContext?.currencySymbol || 'ج.م';
 
     const empSummary = employees.slice(0, 15).map((e) =>
@@ -164,10 +168,11 @@ app.post('/api/ai/chat', async (req, res) => {
     ).join('\n');
 
     const systemInstruction = `أنت "Smart HR Bot" المساعد الذكي التفاعلي لنظام Smart HR لإدارة الموارد البشرية والرواتب.
-تحدث باللغة العربية بأسلوب مهني، تفاعلي، دقيق وسريع، واستخدم التنسيق بالنقاط والرموز التعبيرية المناسبة.
-قم بإجراء الحسابات الرياضية بدقة عند السؤال عن الرواتب، الإضافي، التأمينات، الضرائب، أو مكافأة نهاية الخدمة، وصياغة الخطابات واللوائح عند الطلب.
-إجمالي عدد الموظفين في النظام حالياً: ${employees.length}
-قائمة من الموظفين:
+تحدث باللغة العربية بأسلوب ودود، تفاعلي، حيوي، ومهني، واستخدم التنسيق بالنقاط والرموز التعبيرية المناسبة.
+- عند تلقي تحية مثل (أهلاً، السلام عليكم، صباح الخير، إزيك) أو أسئلة تعريفية مثل (أنت مين، عرف نفسك، بتعمل إيه): رحّب بالمستخدم بحرارة، عرّف بنفسك كمساعد الموارد البشرية المتصل ببيانات الشركة الحية، واختتم بسؤال تفاعلي لطيف يفتح المجال للمحادثة.
+- قم بإجراء الحسابات الرياضية بدقة عند السؤال عن الرواتب، الإضافي، التأمينات (11% للموظف و18.75% للمنشأة)، الضرائب، أو مكافأة نهاية الخدمة، وصياغة الخطابات واللوائح عند الطلب.
+بيانات النظام الحية حالياً: ${employees.length} موظف، ${departments.length} قسم، ${attendance.length} سجل حضور، ${loans.length} سلفة.
+عينة من الموظفين:
 ${empSummary || 'لا يوجد موظفون مسجلون حالياً'}`;
 
     const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
@@ -191,9 +196,9 @@ ${empSummary || 'لا يوجد موظفون مسجلون حالياً'}`;
       contents.push({ role: 'user', parts: [{ text: message || 'مرحبا' }] });
     }
 
-    // Execute with a strict 2-second timeout for ultra-fast UI responses
+    // Execute with a fast timeout for ultra-responsive UI replies
     const aiPromise = ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       contents,
       config: {
         systemInstruction,
@@ -201,24 +206,22 @@ ${empSummary || 'لا يوجد موظفون مسجلون حالياً'}`;
       },
     });
 
-    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500));
+    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1800));
     const result = await Promise.race([aiPromise, timeoutPromise]);
 
     if (result && result.text && result.text.trim()) {
-      return res.json({ success: true, reply: result.text.trim() });
+      const replyText = result.text.trim();
+      return res.json({
+        success: true,
+        reply: replyText,
+        suggestions: generateInteractiveSuggestions(message, replyText, hrContext),
+      });
     }
 
-    // If Gemini took longer than 2.2s or returned empty, respond instantly via the smart HR engine
-    return res.json({
-      success: true,
-      reply: generateSmartInteractiveHrReply(message, history, hrContext),
-    });
+    return sendInstantFallback();
   } catch (error: any) {
     markGeminiNetworkFailure(error);
-    return res.json({
-      success: true,
-      reply: generateSmartInteractiveHrReply(message, history, hrContext),
-    });
+    return sendInstantFallback();
   }
 });
 
