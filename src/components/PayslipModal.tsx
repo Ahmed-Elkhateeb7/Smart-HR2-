@@ -22,16 +22,21 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({
   const fridayOvertimeHours = payrollRecord.fridayOvertimeHours || 0;
   const bonus = payrollRecord.bonus || 0;
 
+  const taxAmount = payrollRecord.taxAmount || 0;
+  const otherAllowances = payrollRecord.otherAllowances || 0;
+
   const totalEarnings =
     payrollRecord.baseSalary +
     payrollRecord.allowances +
+    otherAllowances +
     payrollRecord.overtimePay +
     bonus;
   const totalDeductions =
     payrollRecord.deductions +
     payrollRecord.latePenaltyDeduction +
     payrollRecord.loanInstallment +
-    payrollRecord.socialInsurance;
+    payrollRecord.socialInsurance +
+    taxAmount;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
@@ -152,9 +157,9 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">الحوافز والبدلات:</span>
+                  <span className="text-slate-600">البدلات:</span>
                   <span className="font-bold text-emerald-600">
-                    +{payrollRecord.allowances.toLocaleString()}{" "}
+                    +{(payrollRecord.allowances + otherAllowances).toLocaleString()}{" "}
                     {currencySymbol}
                   </span>
                 </div>
@@ -269,6 +274,14 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({
                     {currencySymbol}
                   </span>
                 </div>
+                {taxAmount > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">الضريبة المستقطعة:</span>
+                    <span className="font-bold text-red-600">
+                      -{taxAmount.toLocaleString()} {currencySymbol}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2 border-t border-slate-200 font-black text-slate-900">
                   <span>إجمالي الخصومات:</span>
                   <span className="text-red-600">

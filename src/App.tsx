@@ -223,18 +223,46 @@ export default function App() {
 
     // Create or update default Payroll Record for new employee
     setPayrollRecords((prev) => {
+      const empAllowances =
+        (Number(newEmp.housingAllowance) || 0) +
+        (Number(newEmp.transportAllowance) || 0) +
+        (Number(newEmp.otherAllowances) || 0);
+      const empIncentive = Number(newEmp.incentive) || 0;
+      const empInsurance =
+        Number(
+          newEmp.employeeInsuranceShare !== undefined
+            ? newEmp.employeeInsuranceShare
+            : newEmp.gosiInsurance
+        ) || 0;
+      const empTax = Number(newEmp.taxAmount) || 0;
+
       const existingIdx = prev.findIndex((p) => p.employeeId === newEmp.id && p.month === '2026-07');
       if (existingIdx >= 0) {
         const copy = [...prev];
+        const cur = copy[existingIdx];
+        const nextNet = Math.round(
+          (Number(newEmp.baseSalary) || 0) +
+            empAllowances +
+            (Number(cur.otherAllowances) || 0) +
+            empIncentive -
+            ((Number(cur.deductions) || 0) +
+              (Number(cur.latePenaltyDeduction) || 0) +
+              (Number(cur.loanInstallment) || 0) +
+              empInsurance +
+              empTax)
+        );
         copy[existingIdx] = {
-          ...copy[existingIdx],
+          ...cur,
           employeeName: newEmp.name,
           employeeCode: newEmp.employeeCode,
           position: newEmp.position,
           department: newEmp.department,
-          baseSalary: newEmp.baseSalary,
-          allowances: newEmp.housingAllowance + newEmp.transportAllowance + newEmp.otherAllowances,
-          socialInsurance: newEmp.gosiInsurance,
+          baseSalary: Number(newEmp.baseSalary) || 0,
+          allowances: empAllowances,
+          bonus: empIncentive,
+          socialInsurance: empInsurance,
+          taxAmount: empTax,
+          netSalary: nextNet,
         };
         return copy;
       }
@@ -248,8 +276,8 @@ export default function App() {
         position: newEmp.position,
         department: newEmp.department,
         month: '2026-07',
-        baseSalary: newEmp.baseSalary,
-        allowances: newEmp.housingAllowance + newEmp.transportAllowance + newEmp.otherAllowances,
+        baseSalary: Number(newEmp.baseSalary) || 0,
+        allowances: empAllowances,
         overtimeHours: 0,
         overtimeRate: 1.5,
         overtimePay: 0,
@@ -260,17 +288,19 @@ export default function App() {
         fridayOvertimeHours: 0,
         fridayOvertimeRate: 2.0,
         fridayOvertimePay: 0,
-        bonus: 0,
+        bonus: empIncentive,
         deductions: 0,
         latePenaltyDeduction: 0,
         loanInstallment: 0,
-        socialInsurance: newEmp.gosiInsurance,
-        netSalary:
-          newEmp.baseSalary +
-          newEmp.housingAllowance +
-          newEmp.transportAllowance +
-          newEmp.otherAllowances -
-          newEmp.gosiInsurance,
+        socialInsurance: empInsurance,
+        taxAmount: empTax,
+        netSalary: Math.round(
+          (Number(newEmp.baseSalary) || 0) +
+            empAllowances +
+            empIncentive -
+            empInsurance -
+            empTax
+        ),
         status: 'draft',
       };
       return [newPayrollRec, ...prev];
@@ -317,28 +347,46 @@ export default function App() {
       prev.map((emp) => (emp.id === updatedEmp.id ? updatedEmp : emp))
     );
 
-    // Also update any matching fields in payroll records if needed (e.g. name, position, department, baseSalary, etc.)
+    // Also update any matching fields in payroll records if needed (e.g. name, position, department, baseSalary, incentive, tax, etc.)
     setPayrollRecords((prev) =>
-      prev.map((p) =>
-        p.employeeId === updatedEmp.id
-          ? {
-              ...p,
-              employeeName: updatedEmp.name,
-              position: updatedEmp.position,
-              department: updatedEmp.department,
-              baseSalary: updatedEmp.baseSalary,
-              allowances: updatedEmp.housingAllowance + updatedEmp.transportAllowance + updatedEmp.otherAllowances,
-              socialInsurance: updatedEmp.gosiInsurance,
-              netSalary:
-                updatedEmp.baseSalary +
-                updatedEmp.housingAllowance +
-                updatedEmp.transportAllowance +
-                updatedEmp.otherAllowances -
-                updatedEmp.gosiInsurance -
-                p.loanInstallment, // keep loanInstallment intact
-            }
-          : p
-      )
+      prev.map((p) => {
+        if (p.employeeId !== updatedEmp.id) return p;
+        const empAllowances =
+          (Number(updatedEmp.housingAllowance) || 0) +
+          (Number(updatedEmp.transportAllowance) || 0) +
+          (Number(updatedEmp.otherAllowances) || 0);
+        const empIncentive = Number(updatedEmp.incentive) || 0;
+        const empInsurance =
+          Number(
+            updatedEmp.employeeInsuranceShare !== undefined
+              ? updatedEmp.employeeInsuranceShare
+              : updatedEmp.gosiInsurance
+          ) || 0;
+        const empTax = Number(updatedEmp.taxAmount) || 0;
+        return {
+          ...p,
+          employeeName: updatedEmp.name,
+          employeeCode: updatedEmp.employeeCode,
+          position: updatedEmp.position,
+          department: updatedEmp.department,
+          baseSalary: Number(updatedEmp.baseSalary) || 0,
+          allowances: empAllowances,
+          bonus: empIncentive,
+          socialInsurance: empInsurance,
+          taxAmount: empTax,
+          netSalary: Math.round(
+            (Number(updatedEmp.baseSalary) || 0) +
+              empAllowances +
+              (Number(p.otherAllowances) || 0) +
+              empIncentive -
+              ((Number(p.deductions) || 0) +
+                (Number(p.latePenaltyDeduction) || 0) +
+                (Number(p.loanInstallment) || 0) +
+                empInsurance +
+                empTax)
+          ),
+        };
+      })
     );
   };
 
@@ -374,13 +422,17 @@ export default function App() {
           ? {
               ...p,
               loanInstallment: updatedLoan.monthlyInstallment,
-              netSalary:
+              netSalary: Math.round(
                 p.baseSalary +
-                p.allowances -
+                p.allowances +
+                (p.otherAllowances || 0) +
+                (p.bonus || 0) -
                 p.deductions -
                 p.latePenaltyDeduction -
                 updatedLoan.monthlyInstallment -
-                p.socialInsurance,
+                p.socialInsurance -
+                (p.taxAmount || 0)
+              ),
             }
           : p
       )
@@ -400,12 +452,16 @@ export default function App() {
               ? {
                   ...p,
                   loanInstallment: 0,
-                  netSalary:
+                  netSalary: Math.round(
                     p.baseSalary +
-                    p.allowances -
+                    p.allowances +
+                    (p.otherAllowances || 0) +
+                    (p.bonus || 0) -
                     p.deductions -
                     p.latePenaltyDeduction -
-                    p.socialInsurance,
+                    p.socialInsurance -
+                    (p.taxAmount || 0)
+                  ),
                 }
               : p
           )
@@ -551,6 +607,18 @@ export default function App() {
     const newRecords: PayrollRecord[] = employees.map((emp) => {
       const empLoan = loans.find(l => l.employeeId === emp.id && l.status === 'نشط');
       const loanInstallment = empLoan ? empLoan.monthlyInstallment : 0;
+      const empAllowances =
+        (Number(emp.housingAllowance) || 0) +
+        (Number(emp.transportAllowance) || 0) +
+        (Number(emp.otherAllowances) || 0);
+      const empIncentive = Number(emp.incentive) || 0;
+      const empInsurance =
+        Number(
+          emp.employeeInsuranceShare !== undefined
+            ? emp.employeeInsuranceShare
+            : emp.gosiInsurance
+        ) || 0;
+      const empTax = Number(emp.taxAmount) || 0;
 
       return {
         id: `pay-${emp.id}-${month}-${Date.now()}`,
@@ -560,8 +628,8 @@ export default function App() {
         position: emp.position,
         department: emp.department,
         month: month,
-        baseSalary: emp.baseSalary,
-        allowances: emp.housingAllowance + emp.transportAllowance + emp.otherAllowances,
+        baseSalary: Number(emp.baseSalary) || 0,
+        allowances: empAllowances,
         overtimeHours: 0,
         overtimeRate: 1.5,
         overtimePay: 0,
@@ -572,18 +640,20 @@ export default function App() {
         fridayOvertimeHours: 0,
         fridayOvertimeRate: 2.0,
         fridayOvertimePay: 0,
-        bonus: 0,
+        bonus: empIncentive,
         deductions: 0,
         latePenaltyDeduction: 0,
         loanInstallment: loanInstallment,
-        socialInsurance: emp.gosiInsurance,
-        netSalary:
-          emp.baseSalary +
-          emp.housingAllowance +
-          emp.transportAllowance +
-          emp.otherAllowances -
-          loanInstallment -
-          emp.gosiInsurance,
+        socialInsurance: empInsurance,
+        taxAmount: empTax,
+        netSalary: Math.round(
+          (Number(emp.baseSalary) || 0) +
+            empAllowances +
+            empIncentive -
+            loanInstallment -
+            empInsurance -
+            empTax
+        ),
         status: 'draft',
       };
     });
@@ -604,13 +674,17 @@ export default function App() {
           ? {
               ...p,
               loanInstallment: loan.monthlyInstallment,
-              netSalary:
+              netSalary: Math.round(
                 p.baseSalary +
-                p.allowances -
+                p.allowances +
+                (p.otherAllowances || 0) +
+                (p.bonus || 0) -
                 p.deductions -
                 p.latePenaltyDeduction -
                 loan.monthlyInstallment -
-                p.socialInsurance,
+                p.socialInsurance -
+                (p.taxAmount || 0)
+              ),
             }
           : p
       )

@@ -26,7 +26,8 @@ export interface Employee {
   phone: string;
   avatar: string;
   baseSalary: number;
-  housingAllowance: number;
+  incentive?: number; // الحافز (منفصل عن البدلات)
+  housingAllowance: number; // بدل السكن
   transportAllowance: number;
   otherAllowances: number;
   gosiInsurance: number; // Insurance deduction
@@ -180,6 +181,7 @@ export interface PayrollRecord {
   latePenaltyDeduction: number;
   loanInstallment: number;
   socialInsurance: number;
+  taxAmount?: number;
   netSalary: number;
   status: 'draft' | 'approved';
   approvalDate?: string;

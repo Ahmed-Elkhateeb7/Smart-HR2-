@@ -124,7 +124,9 @@ export const EmployeeEffectsView: React.FC<EmployeeEffectsViewProps> = ({
     
     // Aggregating from payroll for the current year/latest records
     const empPayroll = payroll.filter(p => p.employeeId === employee.id);
-    const calcTotalIncentives = empPayroll.reduce((sum, p) => sum + (p.bonus || 0), 0);
+    const calcTotalIncentives = empPayroll.length > 0
+      ? empPayroll.reduce((sum, p) => sum + (p.bonus ?? employee.incentive ?? 0), 0)
+      : (employee.incentive || 0);
     const calcTotalOvertime = empPayroll.reduce((sum, p) => sum + p.overtimePay + (p.fridayOvertimePay || 0), 0);
     
     const totalIncentives = override.totalIncentives ?? calcTotalIncentives;

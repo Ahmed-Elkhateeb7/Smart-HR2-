@@ -118,11 +118,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'cv-analysis' as TabType,
-      label: 'تحليل السير الذاتية (ATS)',
+      label: 'تحليل السير الذاتية ATS',
       icon: FileSearch,
       highlight: true,
-      badge: 'جديد AI',
-      badgeColor: 'bg-emerald-600 text-white',
     },
     {
       id: 'reports' as TabType,

@@ -79,13 +79,15 @@ export function generateSmartInteractiveHrReply(
 
     if (matchedEmp) {
       const baseSalary = Number(matchedEmp.baseSalary || 0);
+      const incentive = Number(matchedEmp.incentive || 0);
       const housing = Number(matchedEmp.housingAllowance || 0);
       const transport = Number(matchedEmp.transportAllowance || 0);
       const other = Number(matchedEmp.otherAllowances || 0);
       const totalAllowances = housing + transport + other;
-      const grossSalary = baseSalary + totalAllowances;
-      const gosi = Number(matchedEmp.gosiInsurance || 0) || Math.round(baseSalary * 0.11);
-      const netSalary = grossSalary - gosi;
+      const grossSalary = baseSalary + incentive + totalAllowances;
+      const gosi = Number(matchedEmp.employeeInsuranceShare ?? matchedEmp.gosiInsurance ?? 0) || Math.round(baseSalary * 0.11);
+      const tax = Number(matchedEmp.taxAmount || 0);
+      const netSalary = grossSalary - gosi - tax;
 
       const empLoans = loans.filter((l) => l.employeeId === matchedEmp.id && l.status === 'نشط');
       const empAssets = assets.filter((a) => a.assignedToEmployeeId === matchedEmp.id);
@@ -103,9 +105,10 @@ export function generateSmartInteractiveHrReply(
 
 💰 **البيانات المالية والاستحقاقات:**
 • الراتب الأساسي: **${baseSalary.toLocaleString()} ${currency}**
-• إجمالي البدلات: **${totalAllowances.toLocaleString()} ${currency}** (سكن: ${housing.toLocaleString()} | انتقال: ${transport.toLocaleString()} | أخرى: ${other.toLocaleString()})
+• الحافز: **${incentive.toLocaleString()} ${currency}**
+• إجمالي البدلات: **${totalAllowances.toLocaleString()} ${currency}** (بدل سكن: ${housing.toLocaleString()} | انتقال: ${transport.toLocaleString()} | أخرى: ${other.toLocaleString()})
 • الراتب الإجمالي (Gross): **${grossSalary.toLocaleString()} ${currency}**
-• استقطاع التأمينات الاجتماعية (11%): **${gosi.toLocaleString()} ${currency}**
+• استقطاع التأمينات الاجتماعية: **${gosi.toLocaleString()} ${currency}**${tax > 0 ? ` | الضريبة: **${tax.toLocaleString()} ${currency}**` : ''}
 • صافي الراتب التقديري الشهري: **${netSalary.toLocaleString()} ${currency}**
 
 📋 **السلف والعهد وسجل الحضور:**

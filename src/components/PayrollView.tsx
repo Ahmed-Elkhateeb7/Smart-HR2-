@@ -276,13 +276,19 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       Number(merged.loanInstallment) >= 0 ? Number(merged.loanInstallment) : 0;
     const socialInsurance =
       Number(merged.socialInsurance) >= 0 ? Number(merged.socialInsurance) : 0;
+    const taxAmount =
+      Number(merged.taxAmount) >= 0 ? Number(merged.taxAmount) : 0;
 
     const netSalary = Math.round(
       baseSalary +
         allowances +
         otherAllowances +
         bonus -
-        (deductions + latePenaltyDeduction + loanInstallment + socialInsurance),
+        (deductions +
+          latePenaltyDeduction +
+          loanInstallment +
+          socialInsurance +
+          taxAmount),
     );
 
     return {
@@ -304,6 +310,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       latePenaltyDeduction,
       loanInstallment,
       socialInsurance,
+      taxAmount,
       netSalary,
     };
   };
@@ -385,7 +392,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       p.deductions +
       p.latePenaltyDeduction +
       p.loanInstallment +
-      p.socialInsurance,
+      p.socialInsurance +
+      (p.taxAmount || 0),
     0,
   );
   const totalNetSalary = filteredRecords.reduce(
@@ -1110,10 +1118,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <tr>
               <th className="p-3.5 min-w-[150px]">الموظف والوظيفة</th>
               <th className="p-3.5 text-center">الراتب الأساسي</th>
-              <th className="p-3.5 text-center">الحوافز والبدلات ({currencySymbol})</th>
+              <th className="p-3.5 text-center text-emerald-600 dark:text-emerald-400">البدلات ({currencySymbol})</th>
+              <th className="p-3.5 text-center text-amber-600 dark:text-amber-400">الحوافز ({currencySymbol})</th>
               <th className="p-3.5 text-center">بدلات أخرى ({currencySymbol})</th>
               <th className="p-3.5 text-center">الخصم / التأخير</th>
-              <th className="p-3.5 text-center">التأمينات / سلف</th>
+              <th className="p-3.5 text-center">التأمينات / الضريبة / سلف</th>
               <th className="p-3.5 text-center font-black text-indigo-600 dark:text-indigo-400 bg-indigo-50/20 dark:bg-indigo-950/10 min-w-[110px]">
                 الصافي المستحق
               </th>
@@ -1218,7 +1227,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       )}
                     </td>
 
-                    {/* Allowances (الحوافز والبدلات) */}
+                    {/* Allowances (البدلات الثابتة) */}
                     <td className="p-2 text-center">
                       {isSpreadsheetMode && !isApproved ? (
                         <input
@@ -1233,6 +1242,26 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       ) : (
                         <span className="font-bold text-emerald-600">
                           +{rec.allowances.toLocaleString()}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Incentives (الحوافز) */}
+                    <td className="p-2 text-center">
+                      {isSpreadsheetMode && !isApproved ? (
+                        <input
+                          type="number"
+                          value={rec.bonus || ""}
+                          onChange={(e) =>
+                            handleFieldChange(rec, "bonus", e.target.value)
+                          }
+                          onFocus={(e) => e.target.select()}
+                          placeholder="0"
+                          className="w-20 p-1.5 text-center rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/30 dark:bg-amber-950/20 font-bold text-xs focus:ring-1 focus:ring-amber-500 focus:outline-none text-amber-600 dark:text-amber-300"
+                        />
+                      ) : (
+                        <span className="font-bold text-amber-600 dark:text-amber-400">
+                          +{bonusVal.toLocaleString()}
                         </span>
                       )}
                     </td>
@@ -1285,14 +1314,19 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       )}
                     </td>
 
-                    {/* التأمينات والسلَف */}
+                    {/* التأمينات والضريبة والسلَف */}
                     <td className="p-3.5 text-center">
                       <div className="font-bold text-slate-500 space-y-0.5">
                         <div className="text-red-500">
                           تأمين: -{rec.socialInsurance}
                         </div>
-                        {rec.loanInstallment > 0 && (
+                        {(rec.taxAmount || 0) > 0 && (
                           <div className="text-amber-600 text-[10px]">
+                            ضريبة: -{rec.taxAmount}
+                          </div>
+                        )}
+                        {rec.loanInstallment > 0 && (
+                          <div className="text-indigo-600 text-[10px]">
                             قسط سلفة: -{rec.loanInstallment}
                           </div>
                         )}
@@ -1569,7 +1603,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
                 <div>
                   <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    الحوافز والبدلات ({currencySymbol}) *
+                    البدلات ({currencySymbol}) *
                   </label>
                   <input
                     required
@@ -1887,6 +1921,24 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     placeholder="0"
                   />
                 </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    الضريبة المستقطعة ({currencySymbol})
+                  </label>
+                  <input
+                    type="number"
+                    value={editingRecord.taxAmount || ""}
+                    onChange={(e) =>
+                      setEditingRecord(
+                        calculateRecord(editingRecord, {
+                          taxAmount: Number(e.target.value),
+                        }),
+                      )
+                    }
+                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-xs"
+                    placeholder="0"
+                  />
+                </div>
               </div>
 
               {/* Dynamic live calculation visual card */}
@@ -1915,7 +1967,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       editingRecord.deductions +
                       editingRecord.latePenaltyDeduction +
                       editingRecord.loanInstallment +
-                      editingRecord.socialInsurance
+                      editingRecord.socialInsurance +
+                      (editingRecord.taxAmount || 0)
                     ).toLocaleString()}
                   </div>
                 </div>
